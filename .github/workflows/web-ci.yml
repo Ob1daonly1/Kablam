@@ -1,0 +1,256 @@
+# Connect Kablam to GitHub — step‑by‑step
+
+> This gives you a repo, first push, environments, and CI/CD. Copy‑paste the commands in any terminal.
+
+---
+
+## 0) Prereqs (pick one path)
+
+**Path A: With GitHub CLI (recommended)**
+
+* Install: [https://cli.github.com/](https://cli.github.com/)
+* Login: `gh auth login` (choose GitHub.com → HTTPS → “Y” to Git credential manager)
+
+**Path B: Web only**
+
+* Create an empty repo on github.com manually and skip to step 3.
+
+---
+
+## 1) Create repo on GitHub (CLI)
+
+```bash
+# Name your repo here
+export REPO_NAME=kablam
+export VISIBILITY=private   # or public
+
+# Create the repo under your user account
+gh repo create "$REPO_NAME" --$VISIBILITY --disable-issues=false --disable-wiki=true --private || true
+```
+
+> To create under an organization, add `--owner YOURORG`.
+
+---
+
+## 2) Initialize the local repo (from an empty folder)
+
+```bash
+mkdir -p $REPO_NAME && cd $REPO_NAME
+
+git init -b main
+
+# Basic scaffolding you can push right away (safe to run)
+cat > README.md <<'MD'
+# Kablam
+TikTok‑class short‑video app with Web3 rails (custodial wallet, gasless tips, auto‑splits, collectibles, bounties).
+
+## Packages (planned)
+- apps/web (Next.js)
+- apps/mobile (React Native)
+- packages/contracts (Solidity)
+- packages/shared (TS utilities)
+MD
+
+cat > .gitignore <<'GIT'
+# Node
+node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store
+.next
+.expo
+# Env
+.env
+.env.*
+# OS
+.DS_Store
+Thumbs.db
+# Build
+/dist
+/build
+/out
+coverage
+GIT
+
+mkdir -p .github/workflows
+cat > .github/workflows/web-ci.yml <<'YML'
+name: Web CI
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'apps/web/**', 'package.json', 'pnpm-lock.yaml' ]
+  pull_request:
+    paths: [ 'apps/web/**', 'package.json', 'pnpm-lock.yaml' ]
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: |
+          if [ -d apps/web ]; then cd apps/web && pnpm build && pnpm test --if-present; fi
+YML
+
+cat > .github/workflows/contracts-ci.yml <<'YML'
+name: Contracts CI
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'packages/contracts/**' ]
+  pull_request:
+    paths: [ 'packages/contracts/**' ]
+jobs:
+  foundry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: nightly
+      - name: Build & test
+        run: |
+          if [ -d packages/contracts ]; then cd packages/contracts && forge build && forge test -vvv; fi
+YML
+
+cat > .github/workflows/mobile-ci.yml <<'YML'
+name: Mobile CI (lint only)
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'apps/mobile/**' ]
+  pull_request:
+    paths: [ 'apps/mobile/**' ]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: |
+          if [ -d apps/mobile ]; then cd apps/mobile && pnpm dlx eslint .; fi
+YML
+
+# Optional license placeholder
+cat > LICENSE <<'TXT'
+MIT License
+
+Copyright (c) 2025 Kablam
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+TXT
+
+# First commit
+git add -A
+git commit -m "chore: bootstrap repo (README, gitignore, CI workflows, LICENSE)"
+```
+
+---
+
+## 3) Point the repo at GitHub & push
+
+**If you created with CLI (step 1):**
+
+```bash
+# Set origin to the repo you just created
+gh repo view "$REPO_NAME" --json url -q .url
+
+git remote add origin "https://github.com/$(gh api user -q .login)/$REPO_NAME.git" 2>/dev/null || true
+
+git push -u origin main
+```
+
+**If you created the repo on the web:**
+
+```bash
+# Replace YOURUSER and REPO
+git remote add origin https://github.com/YOURUSER/kablam.git
+
+git push -u origin main
+```
+
+---
+
+## 4) (Optional) Create environments & secrets (for CI/CD)
+
+```bash
+# Example secrets for Next.js web app
+# Replace values appropriately
+
+gh secret set NEXT_PUBLIC_APP_NAME --body "Kablam"
+gh secret set NEXT_PUBLIC_API_BASE --body "https://api.kablam.app"
+gh secret set SENTRY_DSN --body "https://examplePublicKey@o0.ingest.sentry.io/0"
+```
+
+> For org repos, use `gh secret set --repos ORG/REPO SECRET_NAME --body ...` or configure at the org level.
+
+---
+
+## 5) (Optional) Add branch protection on main
+
+```bash
+# Require PR reviews and passing CI before merge
+# (CLI doesn’t have full parity; you can also do this in the web UI)
+```
+
+---
+
+## 6) Suggested monorepo scaffold (next step)
+
+When you’re ready, scaffold this structure and push:
+
+```
+apps/
+  web/             # Next.js 14 (app router)
+  mobile/          # React Native (Expo)
+packages/
+  contracts/       # Foundry + Solidity
+  shared/          # TS utils, types
+```
+
+I can generate this skeleton (with working builds) so CI turns green on the first push.
+
+---
+
+## 7) Common commands
+
+```bash
+# Clone later on another machine
+git clone https://github.com/YOURUSER/kablam.git
+
+# New feature branch
+git switch -c feat/initial-monorepo
+
+# After changes
+git add -A && git commit -m "feat: add web and contracts scaffolds" && git push -u origin HEAD
+```
+
+---
+
+## 8) Troubleshooting
+
+* **Permission denied (publickey):** run `gh auth login` or add your SSH key to GitHub.
+* **Rejected updates:** you pushed to a non‑fast‑forward branch—pull or use PRs.
+* **Actions didn’t run:** confirm workflows are under `.github/workflows` on `main` and Actions are enabled for the repo.
